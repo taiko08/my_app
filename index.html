@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Space Invaders</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #111;
+            color: white;
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+            touch-action: none;
+        }
+        #gameContainer {
+            position: relative;
+            width: 100%;
+            max-width: 480px;
+        }
+        canvas {
+            background-color: #000;
+            display: block;
+            width: 100%;
+            border: 2px solid #333;
+            box-sizing: border-box;
+        }
+        .controls {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            max-width: 480px;
+            margin-top: 10px;
+            padding: 0 10px;
+            box-sizing: border-box;
+        }
+        .btn {
+            background-color: #333;
+            color: white;
+            border: none;
+            padding: 20px;
+            font-size: 18px;
+            border-radius: 10px;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        .btn-move { width: 30%; }
+        .btn-fire { width: 35%; background-color: #ff3b30; }
+        .btn:active { background-color: #555; }
+        .btn-fire:active { background-color: #ff453a; }
+    </style>
+</head>
+<body>
+
+<div id="gameContainer">
+    <canvas id="gameCanvas" width="480" height="540"></canvas>
+</div>
+
+<!-- スマホ用タッチコントローラー -->
+<div class="controls">
+    <button class="btn btn-move" id="leftBtn">←</button>
+    <button class="btn btn-fire" id="fireBtn">FIRE</button>
+    <button class="btn btn-move" id="rightBtn">→</button>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+// ゲーム状態
+let score = 0;
+let gameOver = false;
+let gameWon = false;
+
+// プレイヤー（自機）
+const player = {
+    x: canvas.width / 2 - 15,
+    y: canvas.height - 60,
+    width: 30,
+    height: 20,
+    speed: 4,
+    isMovingLeft: false,
+    isMovingRight: false
+};
+
+// 弾
+const bullets = [];
+const bulletSpeed = 6;
+
+// エネミー（インベーダー）
+const enemies = [];
+const enemyRows = 4;
+const enemyCols = 6;
+const enemyWidth = 30;
+const enemyHeight = 20;
+const enemyPadding = 15;
+const enemyOffsetTop = 50;
+const enemyOffsetLeft = 35;
+let enemyDirection = 1; // 1: 右, -1: 左
+let enemySpeed = 1;
+
+// エネミーの初期化
+function initEnemies() {
+    for (let r = 0; r < enemyRows; r++) {
+        for (let c = 0; c < enemyCols; c++) {
+            const enemyX = c * (enemyWidth + enemyPadding) + enemyOffsetLeft;
+            const enemyY = r * (enemyHeight + enemyPadding) + enemyOffsetTop;
+            enemies.push({ x: enemyX, y: enemyY, alive: true });
+        }
+    }
+}
+initEnemies();
+
+// キーボード操作（PC用）
+document.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft" || e.key === "Left") player.isMovingLeft = true;
+    if (e.key === "ArrowRight" || e.key === "Right") player.isMovingRight = true;
+    if (e.key === " " || e.key === "Spacebar") fireBullet();
+});
+
+document.addEventListener("keyup", (e) => {
+    if (e.key === "ArrowLeft" || e.key === "Left") player.isMovingLeft = false;
+    if (e.key === "ArrowRight" || e.key === "Right") player.isMovingRight = false;
+});
+
+// タッチ操作（スマホ用）
+const leftBtn = document.getElementById("leftBtn");
+const rightBtn = document.getElementById("rightBtn");
+const fireBtn = document.getElementById("fireBtn");
+
+leftBtn.addEventListener("touchstart", (e) => { e.preventDefault(); player.isMovingLeft = true; });
+leftBtn.addEventListener("touchend", () => player.isMovingLeft = false;);
+rightBtn.addEventListener("touchstart", (e) => { e.preventDefault(); player.isMovingRight = true; });
+rightBtn.addEventListener("touchend", () => player.isMovingRight = false;);
+fireBtn.addEventListener("touchstart", (e) => { e.preventDefault(); fireBullet(); });
+
+// 弾の発射
+function fireBullet() {
+    if (gameOver || gameWon) return;
+    // 画面上の自弾を最大3発に制限（連射防止）
+    if (bullets.length < 3) {
+        bullets.push({ x: player.x + player.width / 2 - 2, y: player.y, width: 4, height: 10 });
+    }
+}
+
+// 衝突判定
+function checkCollision(rect1, rect2) {
+    return rect1.x < rect2.x + rect2.width &&
+           rect1.x + rect1.width > rect2.x &&
+           rect1.y < rect2.y + rect2.height &&
+           rect1.y + rect1.height > rect2.y;
+}
+
+// アップデート処理
+function update() {
+    if (gameOver || gameWon) return;
+
+    // プレイヤー移動
+    if (player.isMovingLeft && player.x > 0) player.x -= player.speed;
+    if (player.isMovingRight && player.x < canvas.width - player.width) player.x += player.speed;
+
+    // 弾の移動
+    for (let i = bullets.length - 1; i >= 0; i--) {
+        bullets[i].y -= bulletSpeed;
+        if (bullets[i].y < 0) {
+            bullets.splice(i, 1);
+        }
+    }
+
+    // エネミーの移動と反転判定
+    let changeDirection = false;
+    enemies.forEach(enemy => {
+        if (!enemy.alive) return;
+        enemy.x += enemySpeed * enemyDirection;
+        if (enemy.x > canvas.width - enemyWidth || enemy.x < 0) {
+            changeDirection = true;
+        }
+    });
+
+    if (changeDirection) {
+        enemyDirection *= -1;
+        enemies.forEach(enemy => {
+            if (enemy.alive) {
+                enemy.y += 15; // 下降
+                if (enemy.y + enemyHeight >= player.y) {
+                    gameOver = true;
+                }
+            }
+        });
+    }
+
+    // 衝突判定（弾 vs エネミー）
+    bullets.forEach((bullet, bIdx) => {
+        enemies.forEach((enemy) => {
+            if (enemy.alive && checkCollision(bullet, { x: enemy.x, y: enemy.y, width: enemyWidth, height: enemyHeight })) {
+                enemy.alive = false;
+                bullets.splice(bIdx, 1);
+                score += 10;
+            }
+        });
+    });
+
+    // クリア判定
+    if (enemies.every(e => !e.alive)) {
+        gameWon = true;
+    }
+}
+
+// 描画処理
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // プレイヤー描画（緑の砦型）
+    ctx.fillStyle = "#00ff00";
+    ctx.fillRect(player.x, player.y, player.width, player.height);
+
+    // 弾描画（黄色）
+    ctx.fillStyle = "#ffff00";
+    bullets.forEach(bullet => {
+        ctx.fillRect(bullet.x, bullet.y, bullet.width, bullet.height);
+    });
+
+    // エネミー描画（白）
+    ctx.fillStyle = "#ffffff";
+    enemies.forEach(enemy => {
+        if (enemy.alive) {
+            ctx.fillRect(enemy.x, enemy.y, enemyWidth, enemyHeight);
+        }
+    });
+
+    // スコア表示
+    ctx.fillStyle = "#fff";
+    ctx.font = "16px sans-serif";
+    ctx.fillText(`SCORE: ${score}`, 10, 30);
+
+    // ゲームオーバー・クリア画面
+    if (gameOver) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#ff3b30";
+        ctx.font = "40px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2);
+    } else if (gameWon) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#00ff00";
+        ctx.font = "40px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("GAME CLEAR!", canvas.width / 2, canvas.height / 2);
+    }
+}
+
+// ループ
+function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+}
+loop();
+</script>
+
+</body>
+</html>
